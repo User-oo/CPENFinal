@@ -2,20 +2,51 @@
     const topicKeywords = {
         Science: [
             "science", "physics", "chemistry", "biology",
-            "space", "astronomy", "experiment", "neuroscience"
+            "space", "astronomy", "experiment", "neuroscience", 
+            "geology", "ecology", "genetics", "evolution", "climate",
+            "environment", "mathematics", "statistics", "research",
+            "scientific method", "laboratory", "scientist",
+            "scientific discovery", "scientific theory",
+            "scientific experiment", "scientific research", "scientific study",
+            "scientific investigation", "scientific observation",
+            "scientific analysis", "scientific data", "scientific evidence",
+            "scientific principles", "scientific concepts", "scientific knowledge"
         ],
         Technology: [
             "technology", "programming", "coding", "python",
             "javascript", "computer", "engineering",
-            "artificial intelligence", "robotics", "cybersecurity"
+            "artificial intelligence", "robotics", "cybersecurity",
+            "machine learning", "data science", "software", "hardware",
+            "electronics", "networking", "cloud computing", "virtual reality",
+            "augmented reality", "blockchain", "cryptography",
+            "quantum computing", "internet of things", "IT",
+            "web development", "mobile app development"
         ],
         Art: [
             "art", "drawing", "painting", "design",
-            "sculpture", "illustration", "animation", "photography"
+            "sculpture", "illustration", "animation", "photography",
+            "graphic design", "digital art", "fine arts", "visual arts",
+            "art history", "art techniques", "art styles", "art movements",
+            "art theory", "art criticism", "art appreciation",
+            "art education", "art tutorials", "art lessons", "art workshops",
+            "art exhibitions", "art galleries", "art museums",
+            "art collections", "art curation", "art restoration",
+            "art conservation", "art analysis", "art interpretation"
         ],
         History: [
             "history", "historical", "ancient", "civilization",
-            "archaeology", "medieval", "roman", "world war"
+            "archaeology", "medieval", "roman", "world war",    
+            "renaissance", "colonial", "revolution", "empire",
+            "historical events", "historical figures", "historical periods",
+            "historical research", "historical analysis", "historical interpretation",
+            "historical documents", "historical artifacts", "historical sites",
+            "historical preservation", "historical education", "historical studies",
+            "historical knowledge", "historical understanding", "historical context",
+            "historical significance", "historical impact", "historical legacy",
+            "laws", "politics", "economics", "social movements",
+            "cultural history", "military history", "religious history",
+            "intellectual history", "environmental history", "gender history",
+            "oral history", "public history", "digital history"
         ]
     };
 
@@ -30,7 +61,6 @@
         topics: ["Science", "Technology"]
     };
 
-    // Covers Home, search, channel lists, and related-video cards.
     const cardSelector = [
         "ytd-rich-item-renderer",
         "ytd-video-renderer",
@@ -53,7 +83,6 @@
 
     let settings = { ...defaults };
     let ready = false;
-    let navigating = false;
     let settingsVersion = 0;
 
     function normalize(text) {
@@ -71,7 +100,7 @@
         );
     }
 
-    function topicFilteringActive() {
+    function filteringActive() {
         return (
             ready &&
             settings.educationMode &&
@@ -95,19 +124,20 @@
         const matchesTopic = containsKeyword(title, keywords);
         const educational = containsKeyword(title, learningKeywords);
 
-        if (settings.filterStrength === "Gentle") {
-            return matchesTopic || educational;
-        }
+        switch (settings.filterStrength) {
+            case "Gentle":
+                return matchesTopic || educational;
 
-        if (settings.filterStrength === "Strict") {
-            return matchesTopic && educational;
-        }
+            case "Strict":
+                return matchesTopic && educational;
 
-        return matchesTopic;
+            default:
+                return matchesTopic;
+        }
     }
 
     function checkCard(card) {
-        if (!topicFilteringActive()) {
+        if (!filteringActive()) {
             card.removeAttribute("data-reset-approved");
             return;
         }
@@ -117,13 +147,17 @@
         );
 
         const titleElement = card.querySelector(titleSelector);
-        const title = titleElement?.textContent.trim() || "";
+
+        const title = (
+            titleElement?.textContent ||
+            titleElement?.getAttribute("title") ||
+            ""
+        ).trim();
 
         const isShort = Boolean(
             card.querySelector('a[href*="/shorts/"]')
         );
 
-        // Missing titles and non-video cards stay hidden.
         const approved = Boolean(
             videoLink &&
             title &&
@@ -131,7 +165,10 @@
             shouldKeepVideo(title)
         );
 
-        card.toggleAttribute("data-reset-approved", approved);
+        // Only change the attribute when its value actually changes.
+        if (approved !== card.hasAttribute("data-reset-approved")) {
+            card.toggleAttribute("data-reset-approved", approved);
+        }
     }
 
     function clearApprovals() {
@@ -139,12 +176,6 @@
             .forEach(card => {
                 card.removeAttribute("data-reset-approved");
             });
-    }
-
-    function filterAllCards() {
-        if (!ready || navigating) return;
-
-        document.querySelectorAll(cardSelector).forEach(checkCard);
     }
 
     function enforceShortsRule() {
@@ -156,23 +187,34 @@
         }
     }
 
+    function filterAllCards() {
+        if (!ready) return;
+
+        document.querySelectorAll(cardSelector).forEach(checkCard);
+        enforceShortsRule();
+    }
+
     function applySettings(value) {
-        settings = { ...defaults, ...(value || {}) };
+        settings = {
+            ...defaults,
+            ...(value || {})
+        };
 
         settings.educationMode = settings.educationMode === true;
 
-        if (!Array.isArray(settings.topics)) {
-            settings.topics = [...defaults.topics];
-        }
+        settings.topics = Array.isArray(settings.topics)
+            ? settings.topics.filter(topic =>
+                Object.prototype.hasOwnProperty.call(topicKeywords, topic)
+            )
+            : [...defaults.topics];
 
         ready = true;
 
-        // Remove approvals from the previous selection.
         clearApprovals();
 
         document.documentElement.setAttribute(
             "data-reset-filter",
-            topicFilteringActive() ? "on" : "off"
+            filteringActive() ? "on" : "off"
         );
 
         document.documentElement.setAttribute(
@@ -181,81 +223,19 @@
         );
 
         filterAllCards();
-        enforceShortsRule();
     }
 
-    /*
-    MutationObserver runs before the next normal paint.
-    CSS already hides newly inserted cards until approved.
-    Only changed cards are checked.
-    */
-    const observer = new MutationObserver(records => {
-        if (!ready || navigating || !topicFilteringActive()) return;
-
-        const changedCards = new Set();
-
-        function collect(node) {
-            const element = node.nodeType === Node.ELEMENT_NODE
-                ? node
-                : node.parentElement;
-
-            if (!element) return;
-
-            // Include containing cards, including nested wrappers.
-            let parent = element;
-
-            while (parent) {
-                if (parent.matches(cardSelector)) {
-                    changedCards.add(parent);
-                }
-
-                parent = parent.parentElement;
-            }
-
-            element.querySelectorAll(cardSelector).forEach(card => {
-                changedCards.add(card);
-            });
-        }
-
-        records.forEach(record => {
-            collect(record.target);
-            record.addedNodes.forEach(collect);
-        });
-
-        changedCards.forEach(checkCard);
-    });
-
-    observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        // Do not observe our approval attribute.
-        attributeFilter: ["href", "title", "aria-label"]
-    });
-
-    // Hide previously approved cards during YouTube page transitions.
-    document.addEventListener("yt-navigate-start", () => {
-        navigating = true;
-        clearApprovals();
-    });
-
-    document.addEventListener("yt-navigate-finish", () => {
-        navigating = false;
-        filterAllCards();
-        enforceShortsRule();
-    });
-
-    window.addEventListener("popstate", enforceShortsRule);
-
-    // Additional click guard for cards whose contents just changed.
     function guardNavigation(event) {
-        if (!ready) {
-            const target = event.target instanceof Element
-                ? event.target
-                : null;
+        const target = event.target instanceof Element
+            ? event.target
+            : null;
 
-            if (target?.closest(cardSelector)) {
+        if (!target) return;
+
+        const card = target.closest(cardSelector);
+
+        if (!ready) {
+            if (card) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }
@@ -265,25 +245,21 @@
 
         if (!settings.educationMode) return;
 
-        const target = event.target instanceof Element
-            ? event.target
-            : null;
-
-        const link = target?.closest("a[href]");
+        const link = target.closest("a[href]");
         if (!link) return;
 
         const url = new URL(link.href, location.href);
+
         const blockedShort = strictActive() &&
+            url.origin === location.origin &&
             /^\/shorts(?:\/|$)/.test(url.pathname);
 
-        const card = link.closest(cardSelector);
-
-        if (card && topicFilteringActive()) {
+        if (card && filteringActive()) {
             checkCard(card);
         }
 
         const blockedCard = card &&
-            topicFilteringActive() &&
+            filteringActive() &&
             !card.hasAttribute("data-reset-approved");
 
         if (blockedShort || blockedCard) {
@@ -292,33 +268,103 @@
         }
     }
 
-    document.addEventListener("click", guardNavigation, true);
-    document.addEventListener("auxclick", guardNavigation, true);
+    function startFilter() {
+        const observer = new MutationObserver(records => {
+            if (!ready) return;
 
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !changes.settings) return;
+            enforceShortsRule();
 
-        settingsVersion++;
-        applySettings(changes.settings.newValue);
-    });
+            if (!filteringActive()) return;
 
-    // Do not overwrite a newer settings change with an older read.
-    const initialVersion = settingsVersion;
+            const changedCards = new Set();
 
-    chrome.storage.local.get("settings")
-        .then(result => {
-            if (settingsVersion === initialVersion) {
-                applySettings(result.settings);
+            function collect(node, includeDescendants) {
+                const element = node.nodeType === Node.ELEMENT_NODE
+                    ? node
+                    : node.parentElement;
+
+                if (!element) return;
+
+                let ancestor = element;
+
+                while (ancestor) {
+                    if (ancestor.matches(cardSelector)) {
+                        changedCards.add(ancestor);
+                    }
+
+                    ancestor = ancestor.parentElement;
+                }
+
+                if (includeDescendants) {
+                    element.querySelectorAll(cardSelector)
+                        .forEach(card => changedCards.add(card));
+                }
             }
-        })
-        .catch(error => {
-            console.error("Reset could not load settings:", error);
 
-            if (settingsVersion === initialVersion) {
-                applySettings({ educationMode: false });
-            }
+            records.forEach(record => {
+                collect(record.target, false);
+
+                record.addedNodes.forEach(node => {
+                    collect(node, true);
+                });
+            });
+
+            changedCards.forEach(checkCard);
         });
+
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["href", "title", "aria-label"]
+        });
+
+        document.addEventListener("yt-navigate-start", clearApprovals);
+        document.addEventListener("yt-navigate-finish", filterAllCards);
+        document.addEventListener("yt-page-data-updated", filterAllCards);
+        window.addEventListener("popstate", filterAllCards);
+
+        document.addEventListener("click", guardNavigation, true);
+        document.addEventListener("auxclick", guardNavigation, true);
+
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area !== "local" || !changes.settings) return;
+
+            settingsVersion++;
+            applySettings(changes.settings.newValue);
+        });
+
+        const initialVersion = settingsVersion;
+
+        chrome.storage.local.get("settings")
+            .then(result => {
+                if (settingsVersion === initialVersion) {
+                    applySettings(result.settings);
+                }
+            })
+            .catch(error => {
+                console.error("Reset could not load settings:", error);
+
+                if (settingsVersion === initialVersion) {
+                    applySettings({ educationMode: false });
+                }
+            });
+    }
+
+    // Support early document_start injection.
+    if (document.documentElement) {
+        startFilter();
+    } else {
+        const startupObserver = new MutationObserver(() => {
+            if (!document.documentElement) return;
+
+            startupObserver.disconnect();
+            startFilter();
+        });
+
+        startupObserver.observe(document, {
+            childList: true
+        });
+    }
 })();
-
-
-
